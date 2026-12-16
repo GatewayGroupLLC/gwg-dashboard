@@ -28,7 +28,7 @@
 
   form.addEventListener("submit", async e => {
     e.preventDefault();
-    const pass = inp.value.trim().toLowerCase().replace(/\s+/g, "-");
+    const pass = inp.value.trim();
     if (!pass) return;
     btn.disabled = true; msg.textContent = "Unlocking…";
     try {
