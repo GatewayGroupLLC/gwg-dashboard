@@ -1,0 +1,11 @@
+html.locked body > :not(#lock){display:none}
+#lock{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);padding:24px;z-index:100}
+#lock[hidden]{display:none}
+#lock .card{width:100%;max-width:360px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:28px 24px;text-align:center}
+#lock .mark{width:44px;height:44px;margin:0 auto 12px}
+#lock h1{font-size:20px;margin:0 0 4px}
+#lock p{color:var(--muted,#6b6b66);margin:0 0 18px;font-size:14px}
+#lock input{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line-2);border-radius:9px;background:var(--surface-2);color:var(--text);margin-bottom:10px}
+#lock button{width:100%;font:inherit;font-size:15px;font-weight:600;padding:11px;border:0;border-radius:9px;background:var(--accent);color:#fff;cursor:pointer}
+#lock button:disabled{opacity:.6}
+#lockMsg{min-height:20px;margin:10px 0 0 !important}
