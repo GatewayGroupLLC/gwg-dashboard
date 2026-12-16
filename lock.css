@@ -9,3 +9,4 @@ html.locked body > :not(#lock){display:none}
 #lock button{width:100%;font:inherit;font-size:15px;font-weight:600;padding:11px;border:0;border-radius:9px;background:var(--accent);color:#fff;cursor:pointer}
 #lock button:disabled{opacity:.6}
 #lockMsg{min-height:20px;margin:10px 0 0 !important}
+#lock .logo{display:block;width:100%;max-width:260px;margin:0 auto 16px;background:#fff;border-radius:8px;padding:8px}
