@@ -15,6 +15,8 @@
   const NAMES = CFG.staff_names || {};
   const neverRe = CFG.never_recurring_pattern ? new RegExp(CFG.never_recurring_pattern, "i") : null;
   const PQ = CFG.payroll_queues || {};
+  const PARKC = (CFG.parked || {}).codes || {};
+  const PARKD = {}; for (const e of (window.GWG_PARKED || [])) PARKD[e.job + "||" + e.client] = e;
   const payRe = new RegExp(CFG.payroll_pattern || "payroll processing", "i");
   // "2026 - Payroll Processing Month 10" -> "2026-10-31"
   const payMonthEnd = proj => {
@@ -113,6 +115,11 @@
       const done = /^complete/i.test(p.status || "");
       const noStatus = !p.status;
       let stag = noStatus ? (p.days_in_office ?? 0) : (p.days_with_staff ?? (p.status_date ? dayDiff(p.status_date, d) : 0));
+      if (PARKC[p.staff]) { // parked on a fake "Stalled jobs" staff: not stalled, not urgent
+        const done = /^complete/i.test(p.status || "");
+        return Object.assign({}, p, { key: key(p), payroll: false, recurring: c.recurring, cat: c.cat, done, noStatus: !p.status, stag: p.days_with_staff ?? 0, owner: "",
+          shelf: null, parked: p.staff, park: PARKD[key(p)] || null, partner: PCODES.includes(PARKC[p.staff]) ? PARKC[p.staff] : partnerOf(p, null), urgent: false, reasons: [], nopm: false, flagged: false, review: false, mine: false });
+      }
       const shelf0 = shelfOf(p);
       const o = shelf0 ? "" : owner(p);
       const partner = partnerOf(p, shelf0);
@@ -352,7 +359,7 @@
   }
   const COL = {
     job: { h: "Client / job", sort: "client", v: jobCell },
-    owner: { h: "With", sort: "owner", v: r => r.shelf ? `<span class="b b-urgent">Shelf · ${esc(PARTNERS[r.shelf] || r.shelf)}</span>` : r.owner ? who(r.owner) : `<span class="b b-urgent">No staff</span>` },
+    owner: { h: "With", sort: "owner", v: r => r.parked ? `<span class="b b-gray">${esc(name(r.parked))}</span>` : r.shelf ? `<span class="b b-urgent">Shelf · ${esc(PARTNERS[r.shelf] || r.shelf)}</span>` : r.owner ? who(r.owner) : `<span class="b b-urgent">No staff</span>` },
     status: { h: "Status", sort: "status", v: r => statusBadge(r) },
     since: { h: "Since", sort: "since", v: r => `<span class="nowrap">${fmtD(r.status_date || r.received)}</span>` },
     stag: { h: "With staff", sort: "stag", n: true, v: daysHtml },
@@ -367,9 +374,9 @@
     const cur = ENR[state.idx];
     const prev = state.idx > 0 ? ENR[state.idx - 1] : null;
     const rows = cur.rows;
-    const open = rows.filter(r => !r.done && !r.payroll);
+    const open = rows.filter(r => !r.done && !r.payroll && !r.parked);
     return {
-      cur, prev, rows, open,
+      cur, prev, rows, open, parked: rows.filter(r => r.parked && !r.done),
       flagged: open.filter(r => r.flagged),
       urgent: rows.filter(r => !r.done && r.urgent),
       shelf: open.filter(r => r.shelf),
@@ -403,7 +410,7 @@
     const label = { billed: ["b-green", "Billed"], toBill: ["b-blue", "To billing"], handoff: ["b-urgent", "Handoff missed"], toMe: ["b-blue", "To you"], moved: ["b-gray", "Moved"], added: ["b-accent", "New job"], gone: ["b-orange", "Left report"] }[kind];
     let what = "";
     if (kind === "added" && p.nopm) what = `No partner as project manager (${esc(p.mgr ? name(p.mgr) : "blank")}) · `; else what = "";
-    if (kind === "added") what += p.shelf ? `Landed on ${esc(PARTNERS[p.shelf] || p.shelf)}'s work shelf` : `Opened with ${esc(first(p.owner))} · ${esc(p.status || "no status")}`;
+    if (kind === "added") what += p.parked ? `Parked on ${esc(name(p.parked))}` : p.shelf ? `Landed on ${esc(PARTNERS[p.shelf] || p.shelf)}'s work shelf` : `Opened with ${esc(first(p.owner))} · ${esc(p.status || "no status")}`;
     else if (kind === "billed") what = `Project closed and off the report${p.done ? "" : ` · skipped the Complete step, was ${esc(p.status || "no status")} with ${esc(first(p.owner))}`}`;
     else if (kind === "handoff" && p.handoff.payroll) what = `${esc(name(p.handoff.by))}: ${esc(p.handoff.status)} · month ended ${fmtD(p.handoff.last)} and the assignment is unchanged`;
     else if (kind === "handoff") what = `${esc(name(p.handoff.by))} finished “${esc(p.handoff.status)}” and did not assign the next task · now no current assignment`;
@@ -411,7 +418,7 @@
     else if (kind === "gone") what = `Was with ${esc(first(p.owner))} · ${esc(p.status || "no status")}`;
     else {
       const parts = [];
-      const ol = x => x.shelf ? `${PARTNERS[x.shelf] || x.shelf}'s shelf` : first(x.owner);
+      const ol = x => x.parked ? name(x.parked) : x.shelf ? `${PARTNERS[x.shelf] || x.shelf}'s shelf` : first(x.owner);
       if (q.owner !== p.owner || q.shelf !== p.shelf) parts.push(`${esc(ol(q))}<span class="arrow">→</span>${esc(ol(p))}`);
       if (q.status !== p.status) parts.push(`${esc(q.status || "no status")}<span class="arrow">→</span>${esc(p.status || "no status")}`);
       if (JSON.stringify(q.notes || []) !== JSON.stringify(p.notes || []) && (p.notes || []).length) parts.push(`New note: “${esc(noteTxt(p.notes[p.notes.length - 1]))}”`);
@@ -467,6 +474,7 @@
           </section>
         </div>
         <div>
+          ${parkedPanel(c)}
           ${flowPanel}
           <section class="panel"><div class="panel-h"><h2>Staff at a glance</h2><span class="meta">${VIEW === "ALL" ? "All partners" : PARTNERS[VIEW] + "'s jobs only"} · <a href="#" data-goto="load" class="lnk">firm-wide load</a></span></div>
             ${table(staffRows, [
@@ -520,6 +528,35 @@
       ${rows.length ? table(rows, [COL.job, COL.owner, COL.status, COL.since, COL.stag, { h: "Age band", sort: "stag", n: false, v: bandBadge }, COL.due, { h: "Type", sort: "type", v: typeBadge }], "stalled") : empty("Nothing stalled", "All non-recurring jobs moved recently.")}
     </section>` + stalledByStaff(rows);
   }
+  // ---------- parked (fake "Stalled jobs" staff) ----------
+  const resumeIn = (r, today) => r.park && r.park.resume ? dayDiff(today, r.park.resume) : null;
+  function resumeBadge(r, today) {
+    const d = resumeIn(r, today);
+    if (d == null) return `<span class="b b-amber">No date in note</span>`;
+    if (d < 0) return `<span class="b b-red">${-d}d overdue</span>`;
+    if (d === 0) return `<span class="b b-red">Today</span>`;
+    return `<span class="b ${d <= 7 ? "b-orange" : "b-gray"}">in ${d}d</span>`;
+  }
+  function parkCols(today) {
+    return [COL.job,
+      { h: "Parked", sort: "since", v: r => `<span class="nowrap">${fmtD((r.park && r.park.parked_on) || r.status_date)}</span>` },
+      { h: "Resume", sort: "resume", sv: r => (r.park && r.park.resume) || "9999", v: r => `<span class="nowrap">${fmtD(r.park && r.park.resume)}</span> ${resumeBadge(r, today)}` },
+      { h: "From", sort: "src", sv: r => (r.park && r.park.timeline) || "", v: r => r.park && r.park.timeline ? `<span class="job-sub">${esc(r.park.timeline)}${r.park.source ? " · " + esc(r.park.source) : ""}</span>` : `<span class="job-sub">Add a resume date to the Office Tools note</span>` },
+      { h: "Calendar", sort: "cal", sv: r => r.park && r.park.calendar ? "1" : "0", v: r => r.park && r.park.calendar ? `<span class="b b-green">Reminder set</span>` : `<span class="b b-gray">Not yet</span>` },
+      COL.status];
+  }
+  function parkedPanel(c) {
+    if (!c.parked.length) return "";
+    const soon = c.parked.filter(r => { const d = resumeIn(r, c.cur.date); return d != null && d <= 7; });
+    return `<section class="panel${soon.length ? " panel-alarm" : ""}" data-goto="parked"><div class="panel-h"><h2>${soon.length ? `<span class="dot d-red"></span>${soon.length} parked job${soon.length > 1 ? "s" : ""} to resume this week` : "Parked jobs"}</h2><span class="meta">${c.parked.length} parked · <a href="#" data-goto="parked" class="lnk">see all</a></span></div>
+      ${table(sortRows(soon.length ? soon : c.parked, { sort: "resume", dir: 1 }, r => (r.park && r.park.resume) || "9999").slice(0, 5), [COL.job, parkCols(c.cur.date)[2]], "parked-mini")}</section>`;
+  }
+  function viewParked(c) {
+    return `<section class="panel"><div class="panel-h"><h2>Parked jobs</h2><span class="meta">Moved to "${esc(Object.keys(PARKC).map(name).join(", "))}" in Office Tools · not counted as stalled · resume date read from the job note</span></div>
+      ${c.parked.length ? table(c.parked, parkCols(c.cur.date), "parked", { sort: "resume", dir: 1 }) : empty("Nothing parked", "No jobs are on a Stalled jobs staff.")}
+      <p class="job-sub" style="margin:8px 16px 12px">Put the resume date or timeline in the Office Tools note (e.g. "resume 1/15", "January", "after tax season"). An Outlook reminder is added on the resume date and the job shows here a week ahead.</p></section>`;
+  }
+
   function stalledByStaff(rows) {
     if (!rows.length) return "";
     const m = new Map();
@@ -698,7 +735,7 @@
   function closeDrawer() { $("#drawer").setAttribute("aria-hidden", "true"); document.body.style.overflow = ""; }
 
   // ---------- main render ----------
-  const TABS = [["rundown", "Rundown"], ["shelf", "Work shelf"], ["stalled", "Stalled"], ["staff", "By staff"], ["load", "Staff load"], ["review", "Your queue"], ["nonrec", "Non-recurring"], ["recurring", "Recurring"], ["payroll", "Payroll"], ["billed", "Billed"], ["all", "All jobs"], ["alloc", "Allocation sheet"]];
+  const TABS = [["rundown", "Rundown"], ["shelf", "Work shelf"], ["stalled", "Stalled"], ["parked", "Parked"], ["staff", "By staff"], ["load", "Staff load"], ["review", "Your queue"], ["nonrec", "Non-recurring"], ["recurring", "Recurring"], ["payroll", "Payroll"], ["billed", "Billed"], ["all", "All jobs"], ["alloc", "Allocation sheet"]];
   function urgentBanner(c) {
     if (!c.urgent.length) return "";
     const list = sortRows(c.urgent, { sort: "stag", dir: -1 });
@@ -833,12 +870,12 @@
     if (!ENR.length) { $("#view").innerHTML = empty("No reports loaded", "Add a report to get started."); return; }
     const c = ctx();
     $("#subline").textContent = `${VIEW === "ALL" ? "Lance + Roy" : PARTNERS[VIEW] + "'s jobs"} · ${longD(c.cur.date)} · ${c.rows.length} jobs${c.prev ? ` · compared with ${fmtD(c.prev.date)}` : ""}`;
-    const counts = { shelf: c.urgent.length, stalled: c.flagged.length, review: c.mine.length, billed: c.billedLog.length };
+    const counts = { shelf: c.urgent.length, stalled: c.flagged.length, parked: c.parked.length, review: c.mine.length, billed: c.billedLog.length };
     $("#tabs").innerHTML = TABS.map(([id, l]) => `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${id === "review" && VIEW === "ALL" ? "Partner queue" : l}${counts[id] != null ? `<span class="ct${(id === "stalled" || id === "shelf") && counts[id] ? (id === "shelf" ? " urgent" : " hot") : ""}">${counts[id]}</span>` : ""}</button>`).join("");
     $("#pview").innerHTML = [...PCODES, "ALL"].map(k => `<button data-view="${k}" aria-pressed="${VIEW === k}">${k === "ALL" ? "Both" : esc(PARTNERS[k])}</button>`).join("");
     $("#urgent").innerHTML = urgentBanner(c);
     renderKpis(c);
-    const v = { rundown: viewRundown, shelf: viewShelf, stalled: viewStalled, staff: viewStaff, load: viewLoad, review: viewReview, nonrec: viewNonRec, recurring: viewRecurring, payroll: viewPayroll, billed: viewBilled, all: viewAll, alloc: viewAlloc }[state.tab];
+    const v = { rundown: viewRundown, shelf: viewShelf, stalled: viewStalled, parked: viewParked, staff: viewStaff, load: viewLoad, review: viewReview, nonrec: viewNonRec, recurring: viewRecurring, payroll: viewPayroll, billed: viewBilled, all: viewAll, alloc: viewAlloc }[state.tab];
     document.body.classList.toggle("on-alloc", state.tab === "alloc");
     $("#view").innerHTML = v(c);
     const src = (c.cur.snap.sources || []).map(x => `${x.report} (${x.count}, printed ${x.printed})`).join("; ");
